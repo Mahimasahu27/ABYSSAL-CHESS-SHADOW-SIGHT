@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Abyssal Chess: Shadow Sight</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
+
+        :root {
+            --bg-dark: #020617;
+            --board-light: #e2e8f0;
+            --board-dark: #475569;
+            --accent: #38bdf8;
+            --fog: #020617;
+            --shadow-reveal: #fbbf24;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: #f8fafc;
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        .game-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+            gap: 1.5rem;
+        }
+
+        @media (min-width: 1024px) {
+            .game-container { flex-direction: row; padding: 2rem; gap: 3rem; }
+        }
+
+        .board-container {
+            position: relative;
+            padding: 8px;
+            background: #1e293b;
+            border-radius: 12px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.8);
+        }
+
+        .board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            width: min(85vw, 480px);
+            height: min(85vw, 480px);
+            border: 4px solid #0f172a;
+        }
+
+        .square {
+            position: relative;
+            aspect-ratio: 1/1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .square.light { background: var(--board-light); }
+        .square.dark { background: var(--board-dark); }
+
+        .square.fogged::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: var(--fog);
+            opacity: 0.98;
+            z-index: 10;
+            transition: opacity 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .square.revealed::after { opacity: 0 !important; }
+
+        .piece {
+            width: 85%;
+            height: 85%;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            z-index: 5;
+            transition: transform 0.2s ease;
+        }
+
+        /* Update 3: Glow on selectable pieces */
+        .piece.selectable {
+            filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.8));
+            cursor: pointer;
+        }
+        .piece.selectable:hover {
+            transform: scale(1.1);
+        }
+
+        .highlight-move::before {
+            content: '';
+            width: 14px;
+            height: 14px;
+            background: rgba(56, 189, 248, 0.6);
+            border-radius: 50%;
+            z-index: 20;
+            animation: pulse-dot 1.5s infinite;
+        }
+        @keyframes pulse-dot { 0% { transform: scale(1); opacity: 0.6; } 50% { transform: scale(1.3); opacity: 1; } 100% { transform: scale(1); opacity: 0.6; } }
+
+        .selected-sq { background: rgba(56, 189, 248, 0.4) !important; }
+
+        #sight-pulse {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 100;
+            background: radial-gradient(circle, transparent 10%, var(--shadow-reveal) 150%);
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .pulsing #sight-pulse { 
+            opacity: 0.4; 
+            animation: pulse-glow 1.5s infinite alternate ease-in-out; 
+        }
+        @keyframes pulse-glow { from { opacity: 0.1; } to { opacity: 0.5; } }
+
+        /* Piece SVGs */
+        .p-w { background-image: url('https://upload.wikimedia.org/wikipedia/commons/4/45/Chess_plt45.svg'); }
+        .r-w { background-image: url('https://upload.wikimedia.org/wikipedia/commons/7/72/Chess_rlt45.svg'); }
+        .n-w { background-image: url('https://upload.wikimedia.org/wikipedia/commons/7/70/Chess_nlt45.svg'); }
+        .b-w { background-image: url('https://upload.wikimedia.org/wikipedia/commons/b/b1/Chess_blt45.svg'); }
+        .q-w { background-image: url('https://upload.wikimedia.org/wikipedia/commons/1/15/Chess_qlt45.svg'); }
+        .k-w { background-image: url('https://upload.wikimedia.org/wikipedia/commons/4/42/Chess_klt45.svg'); }
+        .p-b { background-image: url('https://upload.wikimedia.org/wikipedia/commons/c/c7/Chess_pdt45.svg'); }
+        .r-b { background-image: url('https://upload.wikimedia.org/wikipedia/commons/f/ff/Chess_rdt45.svg'); }
+        .n-b { background-image: url('https://upload.wikimedia.org/wikipedia/commons/e/ef/Chess_ndt45.svg'); }
+        .b-b { background-image: url('https://upload.wikimedia.org/wikipedia/commons/9/98/Chess_bdt45.svg'); }
+        .q-b { background-image: url('https://upload.wikimedia.org/wikipedia/commons/4/47/Chess_qdt45.svg'); }
+        .k-b { background-image: url('https://upload.wikimedia.org/wikipedia/commons/f/f0/Chess_kdt45.svg'); }
+
+        #promo-overlay, #onboarding-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.95);
+            z-index: 3000;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            text-align: center;
+            padding: 2rem;
+        }
+
+        .diff-btn.active {
+            border-color: var(--accent);
+            background: rgba(56, 189, 248, 0.1);
+        }
+
+        #history-panel {
+            scrollbar-width: thin;
+            scrollbar-color: #334155 transparent;
+        }
+        #history-panel::-webkit-scrollbar { width: 4px; }
+        #history-panel::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+
+        /* Update 2: Toggle Switch Styles */
+        .toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 48px;
+            height: 24px;
+        }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            inset: 0;
+            background-color: #334155;
+            transition: .4s;
+            border-radius: 24px;
+        }
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        input:checked + .slider { background-color: var(--accent); }
+        input:checked + .slider:before { transform: translateX(24px); }
+
+        /* Thinking Animation */
+        .dot-pulse {
+            display: inline-block;
+            animation: pulse-text 1.5s infinite;
+        }
+        @keyframes pulse-text { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    </style>
+</head>
+<body>
+
+    <!-- Update 1: Onboarding Overlay -->
+    <div id="onboarding-overlay">
+        <div class="max-w-xs">
+            <h2 class="text-4xl font-black text-sky-400 mb-6 uppercase tracking-tighter italic">Shadow Chess</h2>
+            <div class="space-y-6 text-slate-300 mb-10">
+                <p class="text-lg font-medium">You can only see squares your pieces control.</p>
+                <p class="text-lg font-medium">Capture the hidden king to win.</p>
+            </div>
+            <button onclick="closeOnboarding()" class="w-full bg-sky-500 hover:bg-sky-400 text-white py-4 rounded-2xl font-black text-xl transition-all active:scale-95 shadow-lg shadow-sky-500/20">
+                GOT IT
+            </button>
+        </div>
+    </div>
+
+    <!-- Splash Screen -->
+    <div id="start-screen" class="fixed inset-0 z-[2000] bg-slate-950 flex flex-col items-center justify-center p-6 text-center">
+        <h1 class="text-6xl font-black tracking-tighter mb-4 italic text-sky-400 uppercase">ABYSSAL CHESS</h1>
+        <p class="text-sky-500/60 font-black tracking-[0.3em] text-xs mb-8 -mt-2">SHADOW SIGHT</p>
+        
+        <div class="bg-slate-900 border border-slate-700 p-8 rounded-3xl max-w-md mb-8 shadow-2xl">
+            <h2 class="text-amber-400 font-black mb-6 uppercase tracking-widest">Select AI Intelligence</h2>
+            <div class="grid grid-cols-1 gap-3 mb-6">
+                <button onclick="setDiff('easy', this)" class="diff-btn bg-slate-800 border-2 border-slate-700 py-3 rounded-xl font-bold hover:bg-slate-700 transition-all active:scale-95">RECRUIT (EASY)</button>
+                <button onclick="setDiff('medium', this)" class="diff-btn active bg-slate-800 border-2 border-sky-500/50 py-3 rounded-xl font-bold hover:bg-slate-700 transition-all active:scale-95">VETERAN (MEDIUM)</button>
+                <button onclick="setDiff('hard', this)" class="diff-btn bg-slate-800 border-2 border-slate-700 py-3 rounded-xl font-bold hover:bg-slate-700 transition-all active:scale-95 text-red-400">GRANDMASTER (HARD)</button>
+            </div>
+            <p class="text-slate-400 text-xs italic">"The abyss watches back. Choose your fate."</p>
+        </div>
+        <button onclick="showOnboarding()" class="bg-sky-500 hover:bg-sky-400 text-white px-14 py-5 rounded-full font-black text-xl transition-transform active:scale-95 shadow-xl shadow-sky-500/20">
+            BEGIN MATCH
+        </button>
+    </div>
+
+    <div class="game-container">
+        <div class="flex flex-col items-center">
+            <div class="board-container" id="board-root">
+                <div id="sight-pulse"></div>
+                <div id="board" class="board"></div>
+            </div>
+            
+            <div class="mt-4 bg-slate-900/80 px-5 py-3 rounded-xl border border-slate-800 w-full max-w-[480px] flex justify-between items-center">
+                <div class="flex flex-col">
+                    <span class="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Game Mode</span>
+                    <span id="mode-text" class="text-xs text-sky-400 font-black uppercase">Shadow Mode</span>
+                </div>
+                <!-- Update 2: Mode Toggle -->
+                <div class="flex items-center gap-3">
+                    <span class="text-[10px] text-slate-500 font-bold">CLASSIC</span>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="mode-toggle" onchange="toggleMode()">
+                        <span class="slider"></span>
+                    </label>
+                    <span class="text-[10px] text-sky-500 font-bold">SHADOW</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="w-full max-w-[340px] flex flex-col gap-4">
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+                <div class="flex justify-between items-center mb-4">
+                    <span class="text-[10px] font-black text-sky-500 tracking-widest uppercase">System Status</span>
+                    <span id="turn-tag" class="bg-sky-500 text-slate-950 px-3 py-1 rounded-full text-[10px] font-black uppercase">Your Move</span>
+                </div>
+                <div id="game-status" class="text-center font-black text-2xl py-2 tracking-tight">READY</div>
+                <div id="diff-tag" class="text-[10px] text-center text-slate-500 font-bold uppercase tracking-widest mt-2">AI: MEDIUM</div>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
+                <div class="flex items-center gap-2 mb-3">
+                    <div class="w-1 h-3 bg-amber-500 rounded-full"></div>
+                    <span class="text-[10px] font-black text-slate-400 tracking-[0.2em] uppercase">Tactical Logbook</span>
+                </div>
+                <div id="history-panel" class="h-20 overflow-y-auto space-y-1 pr-2">
+                    <div class="text-[10px] text-slate-600 italic">Waiting for initial engagement...</div>
+                </div>
+            </div>
+
+            <button id="sight-btn" onclick="useShadowSight()" class="group relative bg-amber-500 hover:bg-amber-400 text-slate-950 p-5 rounded-2xl font-black flex flex-col items-center justify-center transition-all disabled:opacity-30 disabled:grayscale">
+                <div class="flex items-center gap-3 mb-1">
+                    <span class="text-3xl">👁️</span> 
+                    <span class="text-xl">SHADOW SIGHT</span>
+                </div>
+                <span class="text-[10px] opacity-90 leading-tight">
+                    Temporarily reveals hidden enemy pieces (3s) • <span id="charges">3</span> REMAINING
+                </span>
+            </button>
+
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="undo()" class="bg-slate-800 hover:bg-slate-700 p-4 rounded-xl font-bold text-xs">UNDO MOVE</button>
+                <button onclick="location.reload()" class="bg-slate-800 hover:bg-slate-700 p-4 rounded-xl font-bold text-xs text-red-400">RESET GAME</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Promotion UI -->
+    <div id="promo-overlay">
+        <h2 class="text-3xl font-black mb-10 tracking-tighter text-white">SELECT PROMOTION</h2>
+        <div class="flex gap-6">
+            <button onclick="confirmPromotion('q')" class="w-24 h-24 bg-slate-800 rounded-2xl q-w border-4 border-transparent hover:border-sky-500 transition-all shadow-2xl"></button>
+            <button onclick="confirmPromotion('r')" class="w-24 h-24 bg-slate-800 rounded-2xl r-w border-4 border-transparent hover:border-sky-500 transition-all shadow-2xl"></button>
+            <button onclick="confirmPromotion('n')" class="w-24 h-24 bg-slate-800 rounded-2xl n-w border-4 border-transparent hover:border-sky-500 transition-all shadow-2xl"></button>
+            <button onclick="confirmPromotion('b')" class="w-24 h-24 bg-slate-800 rounded-2xl b-w border-4 border-transparent hover:border-sky-500 transition-all shadow-2xl"></button>
+        </div>
+    </div>
+
+    <script>
+        const game = new Chess();
+        const boardEl = document.getElementById('board');
+        let selectedSq = null;
+        let charges = 3;
+        let isShadowActive = false;
+        let isClassicMode = false;
+        let pendingPromo = null;
+        let difficulty = 'medium';
+
+        function showOnboarding() {
+            document.getElementById('start-screen').style.display = 'none';
+            document.getElementById('onboarding-overlay').style.display = 'flex';
+        }
+
+        function closeOnboarding() {
+            document.getElementById('onboarding-overlay').style.display = 'none';
+            initGame();
+        }
+
+        function toggleMode() {
+            isClassicMode = !document.getElementById('mode-toggle').checked;
+            document.getElementById('mode-text').innerText = isClassicMode ? 'Classic Chess' : 'Shadow Mode';
+            document.getElementById('mode-text').className = isClassicMode ? 'text-xs text-slate-400 font-black uppercase' : 'text-xs text-sky-400 font-black uppercase';
+            renderBoard();
+        }
+
+        function setDiff(level, btn) {
+            difficulty = level;
+            document.querySelectorAll('.diff-btn').forEach(b => {
+                b.classList.remove('active');
+                b.style.borderColor = '#334155';
+            });
+            btn.classList.add('active');
+            btn.style.borderColor = level === 'hard' ? '#f87171' : '#38bdf8';
+            document.getElementById('diff-tag').innerText = `AI: ${level}`;
+        }
+
+        function initGame() {
+            renderBoard();
+            updateUI();
+        }
+
+        /* --- Evaluation Tables --- */
+        const reverseArray = (array) => [...array].reverse();
+        const pawnEval = [
+            [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0],
+            [5.0,  5.0,  5.0,  5.0,  5.0,  5.0,  5.0,  5.0],
+            [1.0,  1.0,  2.0,  3.0,  3.0,  2.0,  1.0,  1.0],
+            [0.5,  0.5,  1.0,  2.5,  2.5,  1.0,  0.5,  0.5],
+            [0.0,  0.0,  0.0,  2.0,  2.0,  0.0,  0.0,  0.0],
+            [0.5, -0.5, -1.0,  0.0,  0.0, -1.0, -0.5,  0.5],
+            [0.5,  1.0,  1.0, -2.0, -2.0,  1.0,  1.0,  0.5],
+            [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0]
+        ];
+        const knightEval = [
+            [-5.0, -4.0, -3.0, -3.0, -3.0, -3.0, -4.0, -5.0],
+            [-4.0, -2.0,  0.0,  0.0,  0.0,  0.0, -2.0, -4.0],
+            [-3.0,  0.0,  1.0,  1.5,  1.5,  1.0,  0.0, -3.0],
+            [-3.0,  0.5,  1.5,  2.0,  2.0,  1.5,  0.5, -3.0],
+            [-3.0,  0.0,  1.5,  2.0,  2.0,  1.5,  0.0, -3.0],
+            [-3.0,  0.5,  1.0,  1.5,  1.5,  1.0,  0.5, -3.0],
+            [-4.0, -2.0,  0.0,  0.5,  0.5,  0.0, -2.0, -4.0],
+            [-5.0, -4.0, -3.0, -3.0, -3.0, -3.0, -4.0, -5.0]
+        ];
+        const bishopEval = [
+            [-2.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -2.0],
+            [-1.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0, -1.0],
+            [-1.0,  0.0,  0.5,  1.0,  1.0,  0.5,  0.0, -1.0],
+            [-1.0,  0.5,  0.5,  1.0,  1.0,  0.5,  0.5, -1.0],
+            [-1.0,  0.0,  1.0,  1.0,  1.0,  1.0,  0.0, -1.0],
+            [-1.0,  1.0,  1.0,  1.0,  1.0,  1.0,  1.0, -1.0],
+            [-1.0,  0.5,  0.0,  0.0,  0.0,  0.0,  0.5, -1.0],
+            [-2.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -2.0]
+        ];
+        const rookEval = [
+            [ 0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0],
+            [ 0.5,  1.0,  1.0,  1.0,  1.0,  1.0,  1.0,  0.5],
+            [-0.5,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0, -0.5],
+            [-0.5,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0, -0.5],
+            [-0.5,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0, -0.5],
+            [-0.5,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0, -0.5],
+            [-0.5,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0, -0.5],
+            [ 0.0,  0.0,  0.0,  0.5,  0.5,  0.0,  0.0,  0.0]
+        ];
+        const queenEval = [
+            [-2.0, -1.0, -1.0, -0.5, -0.5, -1.0, -1.0, -2.0],
+            [-1.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0, -1.0],
+            [-1.0,  0.0,  0.5,  0.5,  0.5,  0.5,  0.0, -1.0],
+            [-0.5,  0.0,  0.5,  0.5,  0.5,  0.5,  0.0, -0.5],
+            [ 0.0,  0.0,  0.5,  0.5,  0.5,  0.5,  0.0, -0.5],
+            [-1.0,  0.5,  0.5,  0.5,  0.5,  0.5,  0.0, -1.0],
+            [-1.0,  0.0,  0.5,  0.0,  0.0,  0.0,  0.0, -1.0],
+            [-2.0, -1.0, -1.0, -0.5, -0.5, -1.0, -1.0, -2.0]
+        ];
+        const kingEval = [
+            [-3.0, -4.0, -4.0, -5.0, -5.0, -4.0, -4.0, -3.0],
+            [-3.0, -4.0, -4.0, -5.0, -5.0, -4.0, -4.0, -3.0],
+            [-3.0, -4.0, -4.0, -5.0, -5.0, -4.0, -4.0, -3.0],
+            [-3.0, -4.0, -4.0, -5.0, -5.0, -4.0, -4.0, -3.0],
+            [-2.0, -3.0, -3.0, -4.0, -4.0, -3.0, -3.0, -2.0],
+            [-1.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -1.0],
+            [ 2.0,  2.0,  0.0,  0.0,  0.0,  0.0,  2.0,  2.0],
+            [ 2.0,  3.0,  1.0,  0.0,  0.0,  1.0,  3.0,  2.0]
+        ];
+
+        /* --- Chess Engine Logic --- */
+        function evaluateBoard(gameInstance) {
+            let totalEvaluation = 0;
+            const board = gameInstance.board();
+            for (let i = 0; i < 8; i++) {
+                for (let j = 0; j < 8; j++) {
+                    totalEvaluation += getPieceValue(board[i][j], i, j);
+                }
+            }
+            return totalEvaluation;
+        }
+
+        function getPieceValue(piece, x, y) {
+            if (piece === null) return 0;
+            const getAbsoluteValue = (p, isWhite, x, y) => {
+                if (p.type === 'p') return 10 + (isWhite ? pawnEval[x][y] : reverseArray(pawnEval)[x][y]);
+                if (p.type === 'r') return 50 + (isWhite ? rookEval[x][y] : reverseArray(rookEval)[x][y]);
+                if (p.type === 'n') return 30 + knightEval[x][y];
+                if (p.type === 'b') return 30 + (isWhite ? bishopEval[x][y] : reverseArray(bishopEval)[x][y]);
+                if (p.type === 'q') return 90 + queenEval[x][y];
+                if (p.type === 'k') return 900 + (isWhite ? kingEval[x][y] : reverseArray(kingEval)[x][y]);
+                throw "Unknown piece type: " + p.type;
+            };
+            const absoluteValue = getAbsoluteValue(piece, piece.color === 'w', x, y);
+            return piece.color === 'w' ? absoluteValue : -absoluteValue;
+        }
+
+        function minimax(gameInstance, depth, alpha, beta, isMaximisingPlayer) {
+            if (depth === 0) return -evaluateBoard(gameInstance);
+            const newGameMoves = gameInstance.moves();
+            if (isMaximisingPlayer) {
+                let bestEval = -9999;
+                for (let i = 0; i < newGameMoves.length; i++) {
+                    gameInstance.move(newGameMoves[i]);
+                    bestEval = Math.max(bestEval, minimax(gameInstance, depth - 1, alpha, beta, !isMaximisingPlayer));
+                    gameInstance.undo();
+                    alpha = Math.max(alpha, bestEval);
+                    if (beta <= alpha) return bestEval;
+                }
+                return bestEval;
+            } else {
+                let bestEval = 9999;
+                for (let i = 0; i < newGameMoves.length; i++) {
+                    gameInstance.move(newGameMoves[i]);
+                    bestEval = Math.min(bestEval, minimax(gameInstance, depth - 1, alpha, beta, !isMaximisingPlayer));
+                    gameInstance.undo();
+                    beta = Math.min(beta, bestEval);
+                    if (beta <= alpha) return bestEval;
+                }
+                return bestEval;
+            }
+        }
+
+        function getBestMove(gameInstance) {
+            if (difficulty === 'easy') {
+                const moves = gameInstance.moves();
+                return moves[Math.floor(Math.random() * moves.length)];
+            }
+            const depth = difficulty === 'medium' ? 2 : 3;
+            const newGameMoves = gameInstance.moves();
+            let bestMove = null;
+            let bestValue = -9999;
+            for (let i = 0; i < newGameMoves.length; i++) {
+                const move = newGameMoves[i];
+                gameInstance.move(move);
+                const boardValue = minimax(gameInstance, depth - 1, -10000, 10000, false);
+                gameInstance.undo();
+                if (boardValue > bestValue) {
+                    bestValue = boardValue;
+                    bestMove = move;
+                }
+            }
+            return bestMove;
+        }
+
+        /* --- Rendering and Input Logic --- */
+        function renderBoard() {
+            boardEl.innerHTML = '';
+            const visibleSqs = getVisibleSquares();
+            const position = game.board();
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const sqName = String.fromCharCode(97 + c) + (8 - r);
+                    const square = document.createElement('div');
+                    square.className = `square ${(r + c) % 2 === 0 ? 'light' : 'dark'}`;
+                    square.dataset.sq = sqName;
+                    
+                    const isVisible = isClassicMode || isShadowActive || visibleSqs.has(sqName);
+                    if (!isVisible) {
+                        square.classList.add('fogged');
+                    } else {
+                        square.classList.add('revealed');
+                    }
+
+                    const piece = position[r][c];
+                    if (piece) {
+                        const pieceEl = document.createElement('div');
+                        // Update 3: Selectable glow
+                        const isPlayerPiece = piece.color === 'w' && game.turn() === 'w';
+                        pieceEl.className = `piece ${piece.type}-${piece.color} ${isPlayerPiece ? 'selectable' : ''}`;
+                        square.appendChild(pieceEl);
+                    }
+
+                    if (selectedSq === sqName) square.classList.add('selected-sq');
+                    if (selectedSq) {
+                        const moves = game.moves({ square: selectedSq, verbose: true });
+                        if (moves.some(m => m.to === sqName)) square.classList.add('highlight-move');
+                    }
+
+                    square.onclick = () => handleSqClick(sqName);
+                    boardEl.appendChild(square);
+                }
+            }
+        }
+
+        function getVisibleSquares() {
+            const visible = new Set();
+            const board = game.board();
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = board[r][c];
+                    if (p && p.color === 'w') {
+                        const sq = String.fromCharCode(97 + c) + (8 - r);
+                        visible.add(sq);
+                        game.moves({square: sq, verbose: true}).forEach(m => visible.add(m.to));
+                        for(let dr=-1; dr<=1; dr++) {
+                            for(let dc=-1; dc<=1; dc++) {
+                                if(r+dr >=0 && r+dr < 8 && c+dc >=0 && c+dc < 8) {
+                                    visible.add(String.fromCharCode(97 + (c+dc)) + (8 - (r+dr)));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return visible;
+        }
+
+        function handleSqClick(sq) {
+            if (game.turn() === 'b' || game.game_over()) return;
+            const piece = game.get(sq);
+            if (piece && piece.color === 'w') {
+                selectedSq = sq;
+                renderBoard();
+            } else if (selectedSq) {
+                const moves = game.moves({verbose: true});
+                const moveData = { from: selectedSq, to: sq };
+                const needsPromo = moves.some(m => m.from === selectedSq && m.to === sq && m.flags.includes('p'));
+                if (needsPromo) {
+                    pendingPromo = moveData;
+                    document.getElementById('promo-overlay').style.display = 'flex';
+                } else {
+                    const move = game.move(moveData);
+                    if (move) finalizePlayerMove();
+                    else {
+                        selectedSq = null;
+                        renderBoard();
+                    }
+                }
+            }
+        }
+
+        function confirmPromotion(type) {
+            game.move({...pendingPromo, promotion: type});
+            document.getElementById('promo-overlay').style.display = 'none';
+            finalizePlayerMove();
+        }
+
+        function finalizePlayerMove() {
+            selectedSq = null;
+            renderBoard();
+            updateUI();
+            updateHistoryPanel();
+            if (!game.game_over()) {
+                setTimeout(aiThink, 600);
+            }
+        }
+
+        function aiThink() {
+            if (game.game_over()) return;
+            // Update 3: AI Thinking feedback
+            const turnTag = document.getElementById('turn-tag');
+            turnTag.innerHTML = 'AI SCANNING<span class="dot-pulse">...</span>';
+            
+            const move = getBestMove(game);
+            game.move(move);
+            updateUI();
+            renderBoard();
+            updateHistoryPanel();
+        }
+
+        function useShadowSight() {
+            if (charges <= 0 || isShadowActive) return;
+            charges--;
+            isShadowActive = true;
+            document.getElementById('charges').innerText = charges;
+            document.getElementById('board-root').classList.add('pulsing');
+            if (charges === 0) document.getElementById('sight-btn').disabled = true;
+            renderBoard();
+            setTimeout(() => {
+                isShadowActive = false;
+                document.getElementById('board-root').classList.remove('pulsing');
+                renderBoard();
+            }, 3000);
+        }
+
+        function updateUI() {
+            const isWhite = game.turn() === 'w';
+            const turnTag = document.getElementById('turn-tag');
+            turnTag.innerText = isWhite ? 'YOUR MOVE' : 'AI SCANNING...';
+            turnTag.className = isWhite 
+                ? "bg-sky-500 text-slate-950 px-3 py-1 rounded-full text-[10px] font-black uppercase"
+                : "bg-slate-700 text-slate-400 px-3 py-1 rounded-full text-[10px] font-black uppercase";
+            let status = "ACTIVE";
+            if (game.in_checkmate()) status = "CHECKMATE";
+            else if (game.in_draw()) status = "DRAW / STALEMATE";
+            else if (game.in_check()) status = "CHECK";
+            document.getElementById('game-status').innerText = status;
+        }
+
+        function updateHistoryPanel() {
+            const history = game.history({ verbose: true });
+            const panel = document.getElementById('history-panel');
+            panel.innerHTML = '';
+            if (history.length === 0) {
+                panel.innerHTML = '<div class="text-[10px] text-slate-600 italic">Waiting for initial engagement...</div>';
+                return;
+            }
+            const lastMoves = history.slice(-10).reverse();
+            lastMoves.forEach((m, idx) => {
+                const moveRow = document.createElement('div');
+                moveRow.className = "flex justify-between items-center py-1 border-b border-slate-800/50 last:border-0";
+                const colorLabel = m.color === 'w' ? 'White' : 'Black';
+                const colorClass = m.color === 'w' ? 'text-sky-400' : 'text-slate-500';
+                moveRow.innerHTML = `
+                    <span class="text-[9px] font-bold uppercase tracking-wider ${colorClass}">${colorLabel}</span>
+                    <span class="text-[10px] font-black text-slate-300 tracking-tight">${m.from} → ${m.to}</span>
+                    <span class="text-[9px] text-slate-600 font-mono">#${history.length - idx}</span>
+                `;
+                panel.appendChild(moveRow);
+            });
+        }
+
+        function undo() {
+            game.undo(); game.undo(); 
+            selectedSq = null;
+            renderBoard();
+            updateUI();
+            updateHistoryPanel();
+        }
+    </script>
+</body>
+</html>
